@@ -23,8 +23,8 @@ use tersh_domain::update::Foreground;
 use tersh_domain::{Config, Frame, Info, Palette, Rgb, Stats, TermEvent, WindowSize};
 
 use crate::ports::{Measurement, TimePort, 
-    Emulator, EmulatorFactory, EmulatorOptions, ProcessInspector, ProcessKiller, PtyControl, PtySystem, Scroll, Sink,
-    SpawnRequest, TermHost,
+    Emulator, EmulatorFactory, EmulatorOptions, ProcessInspector, ProcessKiller, PtyControl, PtySystem,
+    RuntimeLogWriter, Scroll, Sink, SpawnRequest, TermHost,
 };
 
 /// Minimum time between frames during heavy output (~240 Hz). The first frame
@@ -66,6 +66,8 @@ pub struct SessionOptions {
     pub rich_socket: Option<PathBuf>,
     pub palette: Palette,
     pub cursor: Cursor,
+    /// Dedicated sink for runtime profiling logs.
+    pub runtime_logger: Option<Arc<dyn RuntimeLogWriter>>,
 }
 
 impl SessionOptions {
@@ -85,6 +87,7 @@ impl SessionOptions {
             rich_socket: None,
             palette: Palette::from_theme(&config.theme),
             cursor: config.cursor.clone(),
+            runtime_logger: None,
         }
     }
 
@@ -370,6 +373,38 @@ impl Session {
             let _ = s.wake.send(());
             s.host.sink.event(TermEvent::Exit { code });
         })?;
+
+        if let Some(logger) = shared.options.runtime_logger.clone() {
+            let weak = Arc::downgrade(&shared);
+            let clock = shared.clock.clone();
+            start_thread("tersh-runtime-log", move || {
+                let mut prev_stats = if let Some(s) = weak.upgrade() { s.stats() } else { return };
+                let mut prev_time = clock.now();
+                let mut prev_state = tersh_domain::stats::RuntimeState::Idle;
+                loop {
+                    clock.sleep(Duration::from_millis(250));
+                    let Some(s) = weak.upgrade() else { break };
+                    if s.closed.load(Ordering::SeqCst) {
+                        break;
+                    }
+                    let now = clock.now();
+                    let elapsed = now.saturating_duration_since(prev_time);
+                    let curr_stats = s.stats();
+                    let is_stalled = s.stalled.load(Ordering::SeqCst);
+                    let rates = tersh_domain::stats::classify_state(&prev_stats, &curr_stats, elapsed, is_stalled);
+                    let state_changed = rates.state != prev_state;
+                    let interval = rates.state.logging_interval();
+
+                    if elapsed >= interval || state_changed {
+                        let log_line = tersh_domain::stats::format_profile_log(&rates, &curr_stats);
+                        let _ = logger.write_entry(&log_line);
+                        prev_stats = curr_stats;
+                        prev_time = now;
+                        prev_state = rates.state;
+                    }
+                }
+            })?;
+        }
 
         Ok(Self { shared, guards: Vec::new() })
     }

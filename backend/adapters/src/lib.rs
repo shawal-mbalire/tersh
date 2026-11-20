@@ -51,11 +51,16 @@ pub use emulator::AlacrittyEmulators;
 pub use fonts::SystemFontDirs;
 pub use processes::SystemProcesses;
 pub use pty::NativePty;
+pub mod runtime_log;
+pub use runtime_log::{RotatingFileLog, DEFAULT_MAX_LOG_BYTES};
 
 /// Start a session on this machine: a native PTY, alacritty emulation and,
 /// when `socket` is set (Unix only), a rich-message socket advertised to the
 /// program as `$TERSH_SOCKET`.
 pub fn spawn_local(mut options: SessionOptions, socket: bool, sink: Arc<dyn Sink>) -> Result<Session> {
+    if options.runtime_logger.is_none() {
+        options.runtime_logger = Some(Arc::new(RotatingFileLog::at_default_path()));
+    }
     #[cfg(unix)]
     let bound = if socket {
         socket::BoundSocket::bind().map_err(|e| log::warn!("rich socket: {e}")).ok()

@@ -77,6 +77,38 @@ export interface UiProfile {
   jsHeapBytes: number | null;
 }
 
+export type FrontendRuntimeState = "heavy_throughput" | "interactive" | "idle";
+
+export function classifyFrontendState(ui: UiProfile, backend: BackendRates | null): FrontendRuntimeState {
+  if ((backend && backend.outputBytes > 100_000) || ui.framesPerSecond >= 30) {
+    return "heavy_throughput";
+  }
+  if (ui.paintsPerSecond > 0 || ui.framesPerSecond > 0 || (backend && (backend.inputBytes > 0 || backend.outputBytes > 0))) {
+    return "interactive";
+  }
+  return "idle";
+}
+
+export function stateInterval(state: FrontendRuntimeState): number {
+  switch (state) {
+    case "heavy_throughput":
+      return 1000;
+    case "interactive":
+      return 5000;
+    case "idle":
+      return 30000;
+  }
+}
+
+export function formatUiProfileLog(ui: UiProfile, backend: BackendRates | null, state: FrontendRuntimeState): string {
+  const heap = ui.jsHeapBytes !== null ? `${formatBytes(ui.jsHeapBytes)} heap` : "";
+  const paint = `paint ${ms(ui.paint.avg)}ms (p95 ${ms(ui.paint.p95)}ms)`;
+  const lat = ui.latencySamples > 0 ? `latency ${ms(ui.latency.avg)}ms (p95 ${ms(ui.latency.p95)}ms)` : "no input";
+  const fps = `${ui.paintsPerSecond} paints/s, ${ui.framesPerSecond} frames/s`;
+  const back = backend ? `backend out=${formatBytes(backend.outputBytes)}/s frames=${Math.round(backend.framesSent)}/s` : "";
+  return `[frontend: ${state}] ${fps} | ${paint} | ${lat} | ${[heap, back].filter(Boolean).join(" | ")}`;
+}
+
 /** Lines of the profiler overlay. */
 export function report(ui: UiProfile, stats: SessionStats | null, backend: BackendRates | null): string[] {
   const lines = [

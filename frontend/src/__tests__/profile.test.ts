@@ -1,5 +1,13 @@
 import { describe, expect, it } from "bun:test";
-import { formatBytes, rates, report, Samples } from "@domain/profile";
+import {
+  classifyFrontendState,
+  formatBytes,
+  formatUiProfileLog,
+  rates,
+  report,
+  Samples,
+  stateInterval,
+} from "@domain/profile";
 import type { SessionStats } from "@domain/types";
 
 const stats = (over: Partial<SessionStats> = {}): SessionStats => ({
@@ -69,5 +77,35 @@ describe("report", () => {
     const lines = report(ui, stats({ memory_bytes: 1024 * 1024 }), rates(stats(), stats({ uptime_ms: 1000 })));
     expect(lines.map((l) => l.split(" ")[0])).toEqual(["paint", "latency", "ui", "output", "frames", "memory", "totals"]);
     expect(lines.find((l) => l.startsWith("memory"))).toContain("1.0 MiB");
+  });
+
+  it("classifies frontend runtime states and computes intervals", () => {
+    const zero = { avg: 0, p95: 0, max: 0 };
+    const baseUi = {
+      paint: zero,
+      latency: zero,
+      latencySamples: 0,
+      paintsPerSecond: 0,
+      framesPerSecond: 0,
+      domNodes: 1,
+      cards: 0,
+      jsHeapBytes: null,
+    };
+
+    // Idle
+    expect(classifyFrontendState(baseUi, null)).toBe("idle");
+    expect(stateInterval("idle")).toBe(30000);
+
+    // Interactive
+    expect(classifyFrontendState({ ...baseUi, paintsPerSecond: 5 }, null)).toBe("interactive");
+    expect(stateInterval("interactive")).toBe(5000);
+
+    // Heavy throughput
+    expect(classifyFrontendState({ ...baseUi, framesPerSecond: 35 }, null)).toBe("heavy_throughput");
+    expect(stateInterval("heavy_throughput")).toBe(1000);
+
+    const log = formatUiProfileLog({ ...baseUi, paintsPerSecond: 60, framesPerSecond: 60 }, null, "heavy_throughput");
+    expect(log).toContain("[frontend: heavy_throughput]");
+    expect(log).toContain("60 frames/s");
   });
 });

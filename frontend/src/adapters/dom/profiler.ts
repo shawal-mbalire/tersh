@@ -4,11 +4,18 @@
 // paint; polling and the overlay only run while it is visible.
 
 import type { KeyLike } from "@domain/input";
-import { type BackendRates, rates, report, Samples, type UiProfile } from "@domain/profile";
+import {
+  type BackendRates,
+  classifyFrontendState,
+  formatUiProfileLog,
+  rates,
+  report,
+  Samples,
+  stateInterval,
+  type UiProfile,
+} from "@domain/profile";
 import type { SessionStats } from "@domain/types";
 import type { Backend } from "@ports/backend";
-
-const POLL_MS = 1000;
 
 /** Record `now` in `times`, keeping only the last second (so it stays small while hidden). */
 function stamp(times: number[], now: number) {
@@ -27,12 +34,21 @@ export class Profiler {
   private backend: BackendRates | null = null;
   private timer = 0;
   private el: HTMLElement | null = null;
+  private logger: ((line: string) => void) | null = null;
 
   constructor(
     private readonly host: HTMLElement,
     private readonly fetchStats: () => Promise<SessionStats>,
     private readonly cardCount: () => number,
   ) {}
+
+  /** Enable logging frontend profile stats to a callback (defaults to console.info). */
+  enableLogging(logger: (line: string) => void = console.info) {
+    this.logger = logger;
+    if (!this.el && this.timer === 0) {
+      this.startPolling();
+    }
+  }
 
   get visible(): boolean {
     return this.el !== null;
@@ -86,6 +102,11 @@ export class Profiler {
     el.id = "profiler";
     this.host.append(el);
     this.el = el;
+    this.startPolling();
+  }
+
+  private startPolling() {
+    window.clearTimeout(this.timer);
     const tick = async () => {
       try {
         const next = await this.fetchStats();
@@ -95,13 +116,27 @@ export class Profiler {
         // No session yet, or it ended: show what the page measured.
       }
       this.render();
+
+      const snapshot = this.snapshot();
+      const state = classifyFrontendState(snapshot, this.backend);
+      if (this.logger) {
+        this.logger(formatUiProfileLog(snapshot, this.backend, state));
+      }
+
+      if (this.el || this.logger) {
+        this.timer = window.setTimeout(() => void tick(), stateInterval(state));
+      } else {
+        this.timer = 0;
+      }
     };
     void tick();
-    this.timer = window.setInterval(() => void tick(), POLL_MS);
   }
 
   hide() {
-    window.clearInterval(this.timer);
+    if (!this.logger) {
+      window.clearTimeout(this.timer);
+      this.timer = 0;
+    }
     this.el?.remove();
     this.el = null;
     this.stats = null;

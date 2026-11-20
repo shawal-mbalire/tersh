@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use tersh_app::ports::{
-    ChildProcess, Emulator, EmulatorFactory, TimePort, EmulatorOptions, ProcessKiller, PtyControl, PtyProcess, PtySystem, Scroll,
-    SpawnRequest, TermHost,
+    ChildProcess, Emulator, EmulatorFactory, EmulatorOptions, ProcessKiller, PtyControl, PtyProcess,
+    PtySystem, RuntimeLogWriter, Scroll, SpawnRequest, TermHost, TimePort,
 };
 use tersh_app::instrumented::Instrumented;
 use tersh_app::{Ports, Session, SessionOptions, Sink};
@@ -561,4 +561,45 @@ fn uptime_comes_from_the_clock() {
     let before = session.stats().uptime_ms;
     clock.advance(Duration::from_secs(90));
     assert!(session.stats().uptime_ms >= before + 90_000);
+}
+
+#[derive(Debug, Default)]
+struct TestLogWriter(Arc<Mutex<Vec<String>>>);
+
+impl RuntimeLogWriter for TestLogWriter {
+    fn write_entry(&self, entry: &str) -> tersh_domain::error::Result<()> {
+        self.0.lock().unwrap().push(entry.to_string());
+        Ok(())
+    }
+}
+
+#[test]
+fn session_logs_runtime_profile_at_state_driven_rates() {
+    let entries = Arc::new(Mutex::new(Vec::new()));
+    let writer = Arc::new(TestLogWriter(entries.clone()));
+
+    let (tx, rx) = mpsc::channel();
+    let pty = Arc::new(FakePty {
+        output: Mutex::new(Some(rx)),
+        hangup: Mutex::new(Some(tx.clone())),
+        ..Default::default()
+    });
+    let emulators = Arc::new(FakeEmulators::default());
+    let recorder = Arc::new(Recorder::default());
+    let mut options = SessionOptions::from_config(&Config::default(), 80, 24);
+    options.runtime_logger = Some(writer);
+
+    let _session = Session::spawn(
+        options,
+        Ports { pty: &*pty, emulator: &*emulators, clock: Arc::new(SystemClock) },
+        recorder,
+    )
+    .expect("spawn");
+
+    // Produce output to trigger state change/logging
+    tx.send(vec![b'x'; 200_000]).unwrap();
+
+    eventually("runtime log entry produced", || !entries.lock().unwrap().is_empty());
+    let logs = entries.lock().unwrap().clone();
+    assert!(logs.iter().any(|entry| entry.contains("state=")));
 }
