@@ -11,7 +11,10 @@ use alacritty_terminal::grid::Scroll as GridScroll;
 use alacritty_terminal::term::test::TermSize;
 use alacritty_terminal::term::{self, Term, TermMode};
 use alacritty_terminal::vte::ansi::{CursorShape as Shape, CursorStyle, Processor, Rgb};
-use tersh_app::ports::{Emulator, EmulatorFactory, EmulatorOptions, Scroll, TermHost};
+use tersh_app::ports::{
+    DeviceQuery, DeviceReply, Emulator, EmulatorFactory, EmulatorOptions, Scroll, TermHost,
+    TerminalMode, VtStreamProtocol,
+};
 use tersh_domain::config::CursorShape;
 use tersh_domain::rich::{AnchorContext, Screen};
 use tersh_domain::{Frame, TermEvent};
@@ -135,6 +138,59 @@ impl Emulator for AlacrittyEmulator {
         self.max_history = options.scrollback;
         self.term.set_options(term_config(options));
         self.dispatch_events();
+    }
+
+    fn as_vt_stream(&mut self) -> Option<&mut dyn VtStreamProtocol> {
+        Some(self)
+    }
+}
+
+impl VtStreamProtocol for AlacrittyEmulator {
+    fn advance(&mut self, bytes: &[u8]) {
+        Emulator::advance(self, bytes);
+    }
+
+    fn is_mode_active(&self, mode: TerminalMode) -> bool {
+        let bits = self.mode();
+        match mode {
+            TerminalMode::AlternateScreen => self.alt_screen(),
+            TerminalMode::BracketedPaste => (bits & tersh_domain::input::mode::BRACKETED_PASTE) != 0,
+            TerminalMode::MouseNormal => (bits & tersh_domain::input::mode::MOUSE_REPORT_CLICK) != 0,
+            TerminalMode::MouseButtonTracking => (bits & tersh_domain::input::mode::MOUSE_DRAG) != 0,
+            TerminalMode::MouseAnyTracking => (bits & tersh_domain::input::mode::MOUSE_MOTION) != 0,
+            TerminalMode::MouseSgr => (bits & tersh_domain::input::mode::SGR_MOUSE) != 0,
+            TerminalMode::FocusReporting => (bits & tersh_domain::input::mode::FOCUS_IN_OUT) != 0,
+            TerminalMode::KittyKeyboardProtocol => {
+                (bits & tersh_domain::input::mode::KITTY_KEYBOARD_PROTOCOL) != 0
+            },
+            TerminalMode::SynchronizedUpdate => self.sync_deadline().is_some(),
+            TerminalMode::ApplicationCursorKeys => (bits & tersh_domain::input::mode::APP_CURSOR) != 0,
+            TerminalMode::ApplicationKeypad => (bits & tersh_domain::input::mode::APP_KEYPAD) != 0,
+        }
+    }
+
+    fn query(&self, query: DeviceQuery) -> Option<DeviceReply> {
+        match query {
+            DeviceQuery::CursorPosition => {
+                let ctx = self.anchor_context();
+                Some(DeviceReply::CursorPosition {
+                    row: ctx.cursor_row as u16,
+                    col: ctx.cursor_col as u16,
+                })
+            },
+            DeviceQuery::Color { index } => {
+                let c = self.term.colors()[index]
+                    .map(|c| tersh_domain::Rgb { r: c.r, g: c.g, b: c.b })
+                    .unwrap_or_else(|| self.host.color(index));
+                Some(DeviceReply::Color { index, color: c })
+            },
+            _ => None,
+        }
+    }
+
+    fn grid_size(&self) -> (u16, u16) {
+        let size = self.host.window_size();
+        (size.cols, size.rows)
     }
 }
 

@@ -6,7 +6,10 @@ use std::io::{Read, Write};
 use std::sync::Arc;
 
 use portable_pty::{Child, ChildKiller, CommandBuilder, MasterPty, PtySize};
-use tersh_app::ports::{ChildProcess, ProcessKiller, PtyControl, PtyProcess, PtySystem, SpawnRequest};
+use tersh_app::ports::{
+    ChildProcess, ProcessKiller, PtyControl, PtyProcess, PtySystem, SpawnRequest, TerminalSignal,
+    TermiosSnapshot, UnixTtyControl,
+};
 use tersh_domain::error::{AppError, Code, Result};
 use tersh_domain::WindowSize;
 
@@ -115,6 +118,58 @@ impl PtyControl for Control {
     fn hangup(&self) {
         let () = self.hangup;
     }
+
+    #[cfg(unix)]
+    fn as_unix_tty(&self) -> Option<&dyn UnixTtyControl> {
+        Some(self)
+    }
+
+    #[cfg(unix)]
+    fn as_unix_tty_mut(&mut self) -> Option<&mut (dyn UnixTtyControl + Send)> {
+        Some(self)
+    }
+}
+
+#[cfg(unix)]
+impl UnixTtyControl for Control {
+    fn window_size(&self) -> Result<WindowSize> {
+        let mut ws: libc::winsize = unsafe { std::mem::zeroed() };
+        let fd = self.hangup.raw_fd();
+        if unsafe { libc::ioctl(fd, libc::TIOCGWINSZ, &mut ws) } < 0 {
+            return Err(AppError::new(Code::PtyResize, "could not query terminal size").because(std::io::Error::last_os_error()));
+        }
+        Ok(WindowSize {
+            cols: ws.ws_col,
+            rows: ws.ws_row,
+            cell_width: ws.ws_xpixel.checked_div(ws.ws_col).unwrap_or(0),
+            cell_height: ws.ws_ypixel.checked_div(ws.ws_row).unwrap_or(0),
+        })
+    }
+
+    fn resize(&self, size: WindowSize) -> Result<()> {
+        PtyControl::resize(self, size)
+    }
+
+    fn foreground_pgrp(&self) -> Option<u32> {
+        PtyControl::foreground_pid(self)
+    }
+
+    fn signal(&self, sig: TerminalSignal) -> Result<()> {
+        let pgrp = self.foreground_pgrp();
+        self.hangup
+            .signal(pgrp, sig)
+            .map_err(|e| AppError::new(Code::PtyOpen, "failed to send signal to terminal").because(e))
+    }
+
+    fn termios(&self) -> Result<TermiosSnapshot> {
+        self.hangup
+            .termios()
+            .map_err(|e| AppError::new(Code::PtyOpen, "failed to read termios").because(e))
+    }
+
+    fn hangup(&self) {
+        PtyControl::hangup(self);
+    }
 }
 
 struct Process(Box<dyn Child + Send + Sync>);
@@ -155,6 +210,8 @@ mod unix {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
 
+    use super::{TerminalSignal, TermiosSnapshot};
+
     pub struct Terminal {
         /// Our own non-blocking copy of the master.
         fd: OwnedFd,
@@ -182,6 +239,47 @@ mod unix {
             }
             let (stop, stop_writer) = io::pipe()?;
             Ok(Self { fd, stop, stop_writer: Mutex::new(Some(stop_writer)), stopped: AtomicBool::new(false) })
+        }
+
+        pub fn raw_fd(&self) -> RawFd {
+            self.fd.as_raw_fd()
+        }
+
+        pub fn termios(&self) -> io::Result<TermiosSnapshot> {
+            unsafe {
+                let mut t: libc::termios = std::mem::zeroed();
+                if libc::tcgetattr(self.fd.as_raw_fd(), &mut t) < 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                let mut cc = [0u8; 32];
+                let count = t.c_cc.len().min(cc.len());
+                cc[..count].copy_from_slice(&t.c_cc[..count]);
+                Ok(TermiosSnapshot {
+                    iflag: t.c_iflag as u32,
+                    oflag: t.c_oflag as u32,
+                    cflag: t.c_cflag as u32,
+                    lflag: t.c_lflag as u32,
+                    c_cc: cc,
+                })
+            }
+        }
+
+        pub fn signal(&self, pgrp: Option<u32>, sig: TerminalSignal) -> io::Result<()> {
+            if let Some(pid) = pgrp {
+                let sig_num = match sig {
+                    TerminalSignal::Interrupt => libc::SIGINT,
+                    TerminalSignal::Quit => libc::SIGQUIT,
+                    TerminalSignal::Suspend => libc::SIGTSTP,
+                    TerminalSignal::WindowChange => libc::SIGWINCH,
+                    TerminalSignal::Hangup => libc::SIGHUP,
+                };
+                unsafe {
+                    if libc::kill(-(pid as libc::pid_t), sig_num) < 0 {
+                        return Err(io::Error::last_os_error());
+                    }
+                }
+            }
+            Ok(())
         }
 
         pub fn hangup(&self) {

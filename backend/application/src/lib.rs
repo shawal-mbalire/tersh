@@ -8,6 +8,9 @@ pub mod session;
 pub mod settings;
 pub mod update;
 
-pub use ports::Sink;
+pub use ports::{
+    DeviceQuery, DeviceReply, Sink, TerminalMode, TerminalSignal, TermiosSnapshot,
+    UnixTerminalDriver, UnixTerminalProtocol, UnixTtyControl, VtCommand, VtStreamProtocol,
+};
 pub use session::{Ports, RichInbox, Session, SessionOptions};
 pub use settings::{ChangeDetector, Settings};

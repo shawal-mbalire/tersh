@@ -135,3 +135,47 @@ fn knows_when_the_shell_is_idle() {
         restart_decision(&session.foreground(&SystemProcesses)) == Restart::Wait { busy: "sleep".into() }
     });
 }
+
+#[test]
+fn native_pty_and_emulator_support_unix_terminal_protocol() {
+    use tersh_adapters::emulator::AlacrittyEmulators;
+    use tersh_adapters::pty::NativePty;
+    use tersh_app::ports::{
+        EmulatorFactory, EmulatorOptions, PtySystem, SpawnRequest, TermHost, TerminalMode,
+        UnixTerminalDriver, UnixTerminalProtocol,
+    };
+    use tersh_domain::config::Cursor;
+    use tersh_domain::{Rgb, WindowSize};
+
+    struct NoHost;
+    impl TermHost for NoHost {
+        fn reply(&self, _: &str) {}
+        fn event(&self, _: TermEvent) {}
+        fn color(&self, _: usize) -> Rgb {
+            Rgb { r: 0, g: 0, b: 0 }
+        }
+        fn window_size(&self) -> WindowSize {
+            WindowSize { cols: 80, rows: 24, cell_width: 8, cell_height: 16 }
+        }
+    }
+
+    let pty = NativePty;
+    let proc = pty.spawn(&SpawnRequest { cols: 80, rows: 24, ..Default::default() }).expect("spawn");
+    let mut control = proc.control;
+    let termios = control.as_unix_tty().expect("native pty has unix tty control").termios().expect("read termios");
+    assert!(termios.iflag != 0 || termios.cflag != 0 || termios.lflag != 0);
+
+    let emulators = AlacrittyEmulators;
+    let mut emu = emulators.create(
+        &EmulatorOptions { cols: 80, rows: 24, scrollback: 100, cursor: Cursor::default() },
+        Arc::new(NoHost),
+    );
+    let stream = emu.as_vt_stream().expect("emulator has vt stream protocol");
+    assert_eq!(stream.grid_size(), (80, 24));
+    assert!(!stream.is_mode_active(TerminalMode::AlternateScreen));
+
+    let tty = control.as_unix_tty_mut().expect("native pty has unix tty control mut");
+    let mut driver = UnixTerminalDriver::new(tty, stream);
+    assert_eq!(driver.stream().grid_size(), (80, 24));
+    assert!(driver.tty().window_size().is_ok());
+}
