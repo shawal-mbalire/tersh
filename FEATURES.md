@@ -69,6 +69,8 @@ three OSes; `ci desktop` = the Tauri build and clippy on Linux.
 | TERM-16 | Keystroke latency: echo is never delayed; heavy output is coalesced to the paint rate                       | Type while `yes` runs in another pane                                             |  ✅   |  🧪   |   🧪    |                            |
 | TERM-17 | Input is written in order on its own thread: a huge paste never freezes the window                          | Paste 10 MB into `sleep 60`; the window stays responsive                          |  ✅   |  🧪   |   🧪    | cargo (session_with_fakes) |
 | TERM-18 | Kitty keyboard protocol for programs that ask: Shift/Ctrl/Alt+Enter, Esc, Tab reach Neovim as distinct keys | In Neovim, `:map <S-CR>` something, press Shift-Enter                             |  ✅   |  🧪   |   🧪    | bun (input)                |
+| TERM-19 | Unix terminal protocol alignment: POSIX TTY line discipline control and in-band VT stream protocol          | `tcgetattr`, `TIOCGWINSZ`, modes, DA1/DA2 and color queries (`UnixTerminalDriver`) |  ✅   |  🧪   |   🧪    | cargo (session)            |
+| TERM-20 | Broad Unix ecosystem color support: CLICOLOR, LS_COLORS, LESS=-R, LESS_TERMCAP_*, GCC/GREP colors           | `env \| grep -E 'CLICOLOR\|LS_COLORS\|LESS'`; `ls`, `man`, `git diff`, `gcc`      |  ✅   |  🧪   |   🧪    | cargo (session_with_fakes) |
 
 ## Rendering (REN)
 
@@ -95,6 +97,7 @@ three OSes; `ci desktop` = the Tauri build and clippy on Linux.
 | PERF-06 | Output parses near the emulator's own speed even with full scrollback                                          | Fill the scrollback, then `cat` a 50 MB log; or run the `replay` example   |  ✅   |  🧪   |   🧪    | cargo (tersh-adapters scroll) |
 | PERF-07 | One frame in flight: the page is never sent frames faster than it paints them                                  | Profiler while `seq 1500000` runs: frames/s stays near the display rate    |  ✅   |  🧪   |   🧪    | cargo (session_with_fakes)    |
 | PERF-08 | Typing and scrolling never wait for output parsing                                                             | Type while `seq 4000000` runs: keys echo without stutter                   |  ✅   |  🧪   |   🧪    | cargo (session_with_fakes)    |
+| PERF-09 | Adaptive state-driven runtime profiling and dedicated 50MB rotating backend log                                | Run heavy output, interactive, or idle; inspect rotated `tersh-runtime.log` |  ✅   |  🧪   |   🧪    | cargo (runtime_log), bun (profile) |
 
 ## Configuration and themes (CONF)
 

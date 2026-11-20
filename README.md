@@ -6,9 +6,11 @@ cards over the text grid and kept in step with it. tersh has no tabs or
 splits; use tmux for those.
 
 - **Fast core:** Rust PTY host (`portable-pty` and `alacritty_terminal`) with
-  a canvas grid renderer in a Tauri webview.
+  a canvas grid renderer in a Tauri webview, conforming to Unix TTY and VT stream protocols.
 - **Rich cards:** programs send JSON over an escape sequence or a local
   socket, and tersh renders it as a card over the cells it names.
+- **Ecosystem-wide colors:** 24-bit Truecolor and 256 colors with automatic `CLICOLOR`,
+  comprehensive `LS_COLORS`, pager defaults (`LESS=-R`), and highlighted man pages out of the box.
 - **Your terminal, your way:** a commented config with themes, keybindings,
   your own CSS and JavaScript plugins. Changes apply when you save.
 - **Editor-aware:** a Neovim plugin pins cards to buffer lines and keeps them
