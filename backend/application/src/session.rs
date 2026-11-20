@@ -279,6 +279,9 @@ impl Session {
             ("TERM_PROGRAM".into(), "tersh".into()),
             ("TERM_PROGRAM_VERSION".into(), env!("CARGO_PKG_VERSION").into()),
         ]);
+        for (k, v) in tersh_domain::env::with_color_defaults(&options.inherited_env, &options.env) {
+            env.push((k.into(), v.into()));
+        }
         if let Some(path) = &options.rich_socket {
             env.push(("TERSH_SOCKET".into(), path.display().to_string()));
         }

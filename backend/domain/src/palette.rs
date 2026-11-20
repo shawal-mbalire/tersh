@@ -64,6 +64,14 @@ impl Palette {
             _ => self.foreground,
         }
     }
+
+    /// Whether the background colour is perceptually dark, matching the standard
+    /// Rec. 601 luma formula (`(299*r + 587*g + 114*b) / 1000 < 128`) used by
+    /// Neovim, Vim, and terminal tools for `background=dark|light` detection.
+    pub fn is_dark(&self) -> bool {
+        let Rgb { r, g, b } = self.background;
+        (r as u32 * 299 + g as u32 * 587 + b as u32 * 114) / 1000 < 128
+    }
 }
 
 #[cfg(test)]
@@ -77,5 +85,9 @@ mod tests {
         assert_eq!(palette.get(16), Rgb::default());
         assert_eq!(palette.get(231), Rgb { r: 255, g: 255, b: 255 });
         assert_eq!(palette.get(232), Rgb { r: 8, g: 8, b: 8 });
+        assert!(palette.is_dark());
+
+        let light = Palette::from_theme(&crate::theme::builtin("catppuccin-latte").unwrap());
+        assert!(!light.is_dark());
     }
 }

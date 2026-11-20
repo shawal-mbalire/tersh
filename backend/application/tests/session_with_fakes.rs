@@ -376,6 +376,16 @@ fn spawn_request_sets_up_the_environment() {
     let env: std::collections::HashMap<_, _> = request.env.into_iter().collect();
     assert_eq!(env["TERM_PROGRAM"], "tersh");
     assert_eq!(env["TERSH_SOCKET"], "/run/tersh.sock");
+    assert_eq!(env["TERM"], "xterm-256color");
+    assert_eq!(env["COLORTERM"], "truecolor");
+    assert_eq!(env["CLICOLOR"], "1");
+    assert_eq!(env["COLOR"], "1");
+    assert_eq!(env["LESS"], "-R");
+    assert_eq!(env["LESS_TERMCAP_md"], "\x1b[1;36m");
+    assert_eq!(env["SYSTEMD_COLORS"], "1");
+    assert!(env.contains_key("LS_COLORS"));
+    assert!(env.contains_key("GCC_COLORS"));
+    assert!(env.contains_key("GREP_COLORS"));
 }
 
 #[test]

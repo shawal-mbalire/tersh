@@ -115,8 +115,8 @@ fn socket_accepts_messages_and_answers_info() {
 fn shell_sees_terminal_environment() {
     let recorder = Arc::new(Recorder::default());
     let session = spawn(&recorder);
-    session.write(b"echo \"[$TERM_PROGRAM:${TERSH_SOCKET:+sock}]\"\n").unwrap();
-    wait_for("env echo", || recorder.screen.lock().unwrap().iter().any(|l| l == "[tersh:sock]"));
+    session.write(b"echo \"[$TERM_PROGRAM:${TERSH_SOCKET:+sock}:$COLORTERM:$CLICOLOR]\"\n").unwrap();
+    wait_for("env echo", || recorder.screen.lock().unwrap().iter().any(|l| l == "[tersh:sock:truecolor:1]"));
 }
 
 #[test]

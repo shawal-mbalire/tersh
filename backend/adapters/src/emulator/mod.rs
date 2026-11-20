@@ -184,7 +184,8 @@ impl VtStreamProtocol for AlacrittyEmulator {
                     .unwrap_or_else(|| self.host.color(index));
                 Some(DeviceReply::Color { index, color: c })
             },
-            _ => None,
+            DeviceQuery::PrimaryAttributes => Some(DeviceReply::Attributes("\x1b[?62;c".into())),
+            DeviceQuery::SecondaryAttributes => Some(DeviceReply::Attributes("\x1b[>0;10;1c".into())),
         }
     }
 
@@ -259,5 +260,29 @@ mod tests {
         assert!(replies[0].contains("rgb:aaaa/bbbb/cccc"), "got {:?}", replies[0]);
         assert_eq!(replies[1], "\x1b[1;1R");
         assert!(replies[2].contains("rgb:1010/2020/3030"), "got {:?}", replies[2]);
+    }
+
+    #[test]
+    fn vt_protocol_query_color_and_attributes() {
+        let host = Arc::new(RecordingHost::default());
+        let options = EmulatorOptions { cols: 80, rows: 24, scrollback: 100, cursor: Cursor::default() };
+        let mut emu = AlacrittyEmulators.create(&options, host.clone());
+        let vt = emu.as_vt_stream().unwrap();
+
+        assert_eq!(
+            vt.query(DeviceQuery::Color { index: 257 }),
+            Some(DeviceReply::Color {
+                index: 257,
+                color: tersh_domain::Rgb { r: 0x10, g: 0x20, b: 0x30 }
+            })
+        );
+        assert_eq!(
+            vt.query(DeviceQuery::PrimaryAttributes),
+            Some(DeviceReply::Attributes("\x1b[?62;c".into()))
+        );
+        assert_eq!(
+            vt.query(DeviceQuery::SecondaryAttributes),
+            Some(DeviceReply::Attributes("\x1b[>0;10;1c".into()))
+        );
     }
 }
