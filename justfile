@@ -47,6 +47,11 @@ frontend-dev:
 build:
     cd {{frontend}} && {{pnpm}} run tauri build
 
+# A session with no window (no WebKitGTK); see backend/adapters/examples/headless.rs.
+[positional-arguments]
+headless *args:
+    cd {{backend}} && cargo run -q -p tersh-adapters --example headless -- "$@"
+
 # Build only the page into frontend/dist.
 frontend-build:
     cd {{frontend}} && {{pnpm}} run build

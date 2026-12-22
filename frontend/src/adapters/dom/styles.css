@@ -303,3 +303,33 @@ body.fatal {
   white-space: pre;
   pointer-events: none;
 }
+
+/* Window open and close. Transform and opacity only, so they run alongside
+   loading without relayout. The close length matches CLOSE_ANIMATION in Rust. */
+@keyframes window-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+
+@keyframes window-out {
+  to {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+
+html.opening body {
+  animation: window-in 120ms ease-out;
+}
+html.closing body {
+  animation: window-out 120ms ease-in forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.opening body,
+  html.closing body {
+    animation-duration: 1ms;
+  }
+}

@@ -85,6 +85,14 @@ export class TauriBackend implements Backend {
     await listen<Settings>("settings-changed", ({ payload }) => handler(payload));
   }
 
+  mark(stage: string) {
+    void invoke("boot_mark", { stage }).catch(() => undefined);
+  }
+
+  async onWindowClosing(handler: () => void) {
+    await listen("window-closing", () => handler());
+  }
+
   async onWindowShown(handler: () => void) {
     await listen("window-shown", () => handler());
   }

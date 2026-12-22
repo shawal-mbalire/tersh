@@ -84,20 +84,27 @@ export class TerminalApp<K extends KeyLike = KeyLike> {
       event: (event) => this.receiveEvent(event),
     });
     this.started = true;
+    this.backend.mark?.("session_started");
     // A hidden window may not run animation frames, so don't wait on a paint forever.
     setTimeout(() => this.windowReady(), READY_FALLBACK_MS);
+  }
+
+  get shown(): boolean {
+    return this.ready;
   }
 
   /** Let the host show the window (it starts hidden so it never flashes empty). */
   windowReady() {
     if (this.ready) return;
     this.ready = true;
+    this.screen.revealed?.();
     void this.backend.windowReady().catch(() => undefined);
   }
 
   /** The screen was painted: tell the session the frames received so far are
    *  on screen, so it sends the next one. */
   painted() {
+    if (this.frame) this.backend.mark?.("first_paint");
     if (this.frame) this.windowReady();
     if (!this.unpainted) return;
     this.unpainted = false;

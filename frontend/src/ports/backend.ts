@@ -62,6 +62,10 @@ export interface Backend {
   closeWindow(): Promise<void>;
   /** The first frame is on screen: the host may now show the window. */
   windowReady(): Promise<void>;
+  /** Record that a boot stage was reached (logged by the host). */
+  mark?(stage: string): void;
+  /** The host is closing the window after a short animation. */
+  onWindowClosing?(handler: () => void): Promise<void>;
   /** The host (re)mapped the window and the page should repaint everything;
    *  some compositors drop what was drawn while the window was unmapped. */
   onWindowShown?(handler: () => void): Promise<void>;

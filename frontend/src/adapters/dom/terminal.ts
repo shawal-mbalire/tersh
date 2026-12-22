@@ -44,11 +44,15 @@ export class DomScreen implements Screen {
   private selection: Selection | null = null;
   private selecting = false;
 
+  /** The window size asked for in the settings, for measuring before it exists. */
+  private readonly windowSize: { width: number; height: number };
+
   constructor(
     config: Config,
     backend: Backend,
     private readonly els: Elements,
   ) {
+    this.windowSize = config.window;
     this.renderer = new GridRenderer(
       els.canvas,
       els.cursor,
@@ -79,6 +83,11 @@ export class DomScreen implements Screen {
     this.els.input.focus();
   }
 
+  /** The window is about to be shown: play the opening animation. */
+  revealed() {
+    document.documentElement.classList.add("opening");
+  }
+
   // ---- Screen ----------------------------------------------------------------
 
   get cols(): number {
@@ -100,10 +109,13 @@ export class DomScreen implements Screen {
   fit() {
     let { clientWidth: width, clientHeight: height } = this.els.terminal;
     if (width === 0 || height === 0) {
-      // Not laid out yet (e.g. the window is still hidden): use the window's size less the padding.
+      // Not laid out yet (the window is still hidden): use the window's size less
+      // the padding. A hidden WebKitGTK window reports no size either, so fall
+      // back to the configured one, or the shell starts 2 columns by 1 row and
+      // draws its first prompt into that.
       const { offsetLeft, offsetTop } = this.els.terminal;
-      width = window.innerWidth - 2 * offsetLeft;
-      height = window.innerHeight - 2 * offsetTop;
+      width = (window.innerWidth || this.windowSize.width) - 2 * offsetLeft;
+      height = (window.innerHeight || this.windowSize.height) - 2 * offsetTop;
     }
     return this.renderer.fit(width, height);
   }
@@ -176,7 +188,10 @@ export class DomScreen implements Screen {
   private schedulePaint() {
     if (this.paintPending) return;
     this.paintPending = true;
-    requestAnimationFrame(() => {
+    // A hidden window runs no animation frames: paint the first one from a timer,
+    // or the window waits out READY_FALLBACK_MS before it is shown.
+    const next = this.app?.shown === false ? (run: () => void) => setTimeout(run, 0) : requestAnimationFrame;
+    next(() => {
       this.paintPending = false;
       const start = performance.now();
       this.renderer.draw();

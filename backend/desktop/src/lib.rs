@@ -3,6 +3,7 @@
 //! adapters from `tersh-adapters` into the `tersh-app` use cases and exposes
 //! them to the page as commands and channels.
 
+mod boot;
 mod cards;
 mod cli;
 mod compose;
@@ -16,7 +17,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 use tauri::ipc::Channel;
-use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tersh_app::ports::Plugin;
 use tersh_app::{Session, SessionOptions, Sink};
 use tersh_domain::input::{KeyInput, MouseReport};
@@ -28,6 +29,12 @@ const SHOW_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// How long after mapping the window to repaint the page a second time.
 const REMAP_SETTLE: Duration = Duration::from_millis(150);
+
+/// Length of the page's closing animation (`window-out` in styles.css).
+const CLOSE_ANIMATION: Duration = Duration::from_millis(120);
+
+/// The longest closing waits for the session to be torn down.
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// Forwards session output to whichever webview channels are current. The
 /// channels are swapped when the page reloads, while the shell keeps running.
@@ -66,7 +73,7 @@ impl Sink for ChannelSink {
         // window closes at once (and even if the page is stuck).
         if exited {
             if let Some(app) = self.app.get() {
-                app.exit(0);
+                close(app);
             }
         }
     }
@@ -89,6 +96,8 @@ struct AppState {
     env: environment::Environment,
     /// Whether the window has been shown (it starts hidden; see [`window_ready`]).
     shown: AtomicBool,
+    /// Set once [`close`] has begun.
+    closing: AtomicBool,
     started: std::time::Instant,
 }
 
@@ -108,6 +117,7 @@ fn session_start(
     rich: Channel<Value>,
     events: Channel<TermEvent>,
 ) -> CmdResult<Info> {
+    boot::mark("session_requested");
     *state.sink.channels.lock().unwrap() = Some(Channels { frames, rich, events });
     let mut session = state.session.lock().unwrap();
     match session.as_ref() {
@@ -194,6 +204,7 @@ fn session_scroll(state: State<'_, AppState>, lines: i32) -> CmdResult<()> {
 /// The page has drawn the last frame it was sent.
 #[tauri::command]
 fn session_frame_shown(state: State<'_, AppState>) -> CmdResult<()> {
+    boot::mark("first_frame_shown");
     with_session(&state, |s| s.frame_shown())
 }
 
@@ -212,10 +223,45 @@ async fn session_stats(state: State<'_, AppState>) -> CmdResult<Stats> {
     Ok(stats)
 }
 
+/// A boot stage the page reached; see [`boot`].
+#[tauri::command]
+fn boot_mark(stage: String) {
+    let known = ["script_started", "settings_applied", "fonts_ready", "session_started", "first_paint"];
+    if let Some(stage) = known.into_iter().find(|k| *k == stage) {
+        boot::mark(stage);
+    }
+}
+
+/// Close gracefully: the page animates while the session hangs up, and the app
+/// exits once both are done. A program slow to let go cannot hold the window
+/// open past [`CLOSE_TIMEOUT`].
+fn close(app: &AppHandle) {
+    if app.state::<AppState>().closing.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let _ = app.emit("window-closing", ());
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let started = std::time::Instant::now();
+        let (done, torn_down) = std::sync::mpsc::channel();
+        let handle = app.clone();
+        std::thread::spawn(move || {
+            let session = handle.state::<AppState>().session.lock().unwrap().take();
+            drop(session);
+            let _ = done.send(());
+        });
+        std::thread::sleep(CLOSE_ANIMATION);
+        let _ = torn_down.recv_timeout(CLOSE_TIMEOUT.saturating_sub(started.elapsed()));
+        log::info!("closed in {:?}", started.elapsed());
+        app.exit(0);
+    });
+}
+
 /// The page has painted its first frame: show the window. The window is
 /// created hidden so it never appears as an empty (transparent) frame.
 #[tauri::command]
 fn window_ready(app: AppHandle) {
+    boot::mark("window_ready");
     show_window(&app);
 }
 
@@ -258,6 +304,7 @@ fn session_scroll_to_bottom(state: State<'_, AppState>) -> CmdResult<()> {
 
 /// Entry point: handle the command line, then run the app.
 pub fn main() {
+    boot::start();
     let code = match cli::parse(std::env::args().skip(1)) {
         Ok(cli::Command::Run(launch)) => {
             run(launch, environment::Environment::read());
@@ -291,6 +338,8 @@ pub fn run(launch: cli::Launch, env: environment::Environment) {
         log::warn!("config: {warning}");
     }
 
+    boot::mark("config_loaded");
+
     let sink: Arc<ChannelSink> = Arc::default();
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_clipboard_manager::init())
@@ -304,6 +353,7 @@ pub fn run(launch: cli::Launch, env: environment::Environment) {
             launch: Mutex::new(launch.clone()),
             env,
             shown: AtomicBool::new(false),
+            closing: AtomicBool::new(false),
             started: std::time::Instant::now(),
         })
         .invoke_handler(tauri::generate_handler![
@@ -323,14 +373,17 @@ pub fn run(launch: cli::Launch, env: environment::Environment) {
             session_frame_shown,
             session_stats,
             window_ready,
+            boot_mark,
             cards::card_html_put,
             cards::card_html_drop,
             list_plugins,
             updates::restart_app,
         ])
         .setup(move |app| {
+            boot::mark("app_setup");
             let _ = sink.app.set(app.handle().clone());
             create_window(app.handle(), &config, launch.size)?;
+            boot::mark("window_created");
             let handle = app.handle().clone();
             std::thread::spawn(move || {
                 std::thread::sleep(SHOW_TIMEOUT);
@@ -347,6 +400,13 @@ pub fn run(launch: cli::Launch, env: environment::Environment) {
         .expect("error while building tersh");
 
     app.run(|app, event| {
+        if let RunEvent::WindowEvent { event: WindowEvent::CloseRequested { api, .. }, .. } = &event {
+            // A second request while closing goes through at once.
+            if !app.state::<AppState>().closing.load(Ordering::SeqCst) {
+                api.prevent_close();
+                close(app);
+            }
+        }
         if let RunEvent::Exit = event {
             // The process exits right after this without dropping managed
             // state, so end the session here: the program gets its hangup and
@@ -368,6 +428,10 @@ fn create_window(app: &AppHandle, config: &Config, size: Option<(f64, f64)>) -> 
         .transparent(true)
         .background_color(tauri::window::Color(0, 0, 0, 0))
         .shadow(true)
+        .on_page_load(|_, payload| match payload.event() {
+            tauri::webview::PageLoadEvent::Started => boot::mark("page_load_started"),
+            tauri::webview::PageLoadEvent::Finished => boot::mark("page_load_finished"),
+        })
         .build()?;
 
     if config.window.blur {

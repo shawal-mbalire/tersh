@@ -8,6 +8,8 @@ import type { Config, Frame, Metrics } from "@domain/types";
 export type NotifyLevel = "info" | "error";
 
 export interface Screen {
+  /** The window is about to be shown. */
+  revealed?(): void;
   readonly cols: number;
   readonly rows: number;
   readonly metrics: Metrics;

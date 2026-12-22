@@ -21,6 +21,7 @@ const POLL_INTERVAL: Duration = Duration::from_millis(500);
 
 #[tauri::command]
 pub fn get_settings(state: State<'_, AppState>) -> Settings {
+    crate::boot::mark("settings_requested");
     Settings::new(&*state.adapters.store, &*state.adapters.fonts, state.config.lock().unwrap().clone())
 }
 

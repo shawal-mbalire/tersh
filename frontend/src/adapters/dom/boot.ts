@@ -27,9 +27,11 @@ export interface Booted {
 }
 
 export async function bootTerminal(backend: Backend, els: Elements): Promise<Booted> {
+  backend.mark?.("script_started");
   setDocumentHost(backend.cardDocuments);
   const settings = await backend.getSettings();
   applySettings(settings);
+  backend.mark?.("settings_applied");
 
   const screen = new DomScreen(settings.config, backend, els);
   const terminal = new TerminalApp<KeyboardEvent>(settings.config, profiled(backend, screen.profiler), screen, isMac);
@@ -39,10 +41,13 @@ export async function bootTerminal(backend: Backend, els: Elements): Promise<Boo
   // Start the shell and load fonts concurrently so the shell initializes while
   // WebKit finishes rasterising the bundled font faces.
   const fontsReady = loadFonts(settings.config.font).then(() => document.fonts.ready);
+  void fontsReady.then(() => backend.mark?.("fonts_ready"));
   await Promise.all([terminal.start().then(() => screen.started()), fontsReady]);
   terminal.refreshFonts();
   (window as unknown as { tersh: unknown }).tersh = api;
   reportWarnings(terminal, settings);
+
+  await backend.onWindowClosing?.(() => document.documentElement.classList.add("closing"));
 
   // Some compositors (Wayland in particular) drop what a transparent window
   // drew while it was unmapped; repaint whenever it comes back.
