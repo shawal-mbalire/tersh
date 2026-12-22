@@ -1,13 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import {
-  classifyFrontendState,
-  formatBytes,
-  formatUiProfileLog,
-  rates,
-  report,
-  Samples,
-  stateInterval,
-} from "@domain/profile";
+import { classifyFrontendState, formatBytes, formatUiProfileLog, rates, report, Samples, stateInterval } from "@domain/profile";
 import type { SessionStats } from "@domain/types";
 
 const stats = (over: Partial<SessionStats> = {}): SessionStats => ({
