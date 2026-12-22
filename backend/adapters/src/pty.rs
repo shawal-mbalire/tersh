@@ -17,14 +17,34 @@ use tersh_domain::WindowSize;
 #[derive(Debug, Default, Clone, Copy)]
 pub struct NativePty;
 
-/// The shell to run when neither the config nor the environment names one
-/// (the entry point reads `$SHELL` / `%COMSPEC%` into `SpawnRequest::shell`).
-pub const FALLBACK_SHELL: &str = if cfg!(windows) { "powershell.exe" } else { "/bin/sh" };
-
-/// The user's shell named by an environment (`$SHELL`, or `%COMSPEC%` on Windows).
-pub fn shell_from(env: &[(String, String)]) -> Option<String> {
+/// The user's shell: their login shell from the account database, or `$SHELL`
+/// for an account that lists none. `%COMSPEC%` on Windows, which has no login
+/// shell. There is deliberately no built-in default.
+pub fn user_shell(env: &[(String, String)]) -> Option<String> {
     let key = if cfg!(windows) { "COMSPEC" } else { "SHELL" };
-    env.iter().find(|(k, v)| k == key && !v.is_empty()).map(|(_, v)| v.clone())
+    login_shell().or_else(|| env.iter().find(|(k, v)| k == key && !v.is_empty()).map(|(_, v)| v.clone()))
+}
+
+/// The shell field of this user's account entry.
+#[cfg(unix)]
+fn login_shell() -> Option<String> {
+    let mut buffer = vec![0 as libc::c_char; 16 * 1024];
+    let mut entry: libc::passwd = unsafe { std::mem::zeroed() };
+    let mut found: *mut libc::passwd = std::ptr::null_mut();
+    // SAFETY: every pointer refers to a live local, and `buffer.len()` is its size.
+    let status =
+        unsafe { libc::getpwuid_r(libc::getuid(), &mut entry, buffer.as_mut_ptr(), buffer.len(), &mut found) };
+    if status != 0 || found.is_null() || entry.pw_shell.is_null() {
+        return None;
+    }
+    // SAFETY: on success `pw_shell` is a NUL-terminated string inside `buffer`.
+    let shell = unsafe { std::ffi::CStr::from_ptr(entry.pw_shell) }.to_str().ok()?;
+    (!shell.is_empty()).then(|| shell.to_string())
+}
+
+#[cfg(not(unix))]
+fn login_shell() -> Option<String> {
+    None
 }
 
 impl PtySystem for NativePty {
@@ -38,7 +58,11 @@ impl PtySystem for NativePty {
             })
             .map_err(|e| AppError::new(Code::PtyOpen, "could not open a pseudo-terminal").because(e))?;
 
-        let program = request.shell.clone().unwrap_or_else(|| FALLBACK_SHELL.into());
+        let program = request
+            .shell
+            .clone()
+            .or_else(login_shell)
+            .ok_or_else(|| AppError::new(Code::ShellStart, "no login shell: set `shell` in config.toml"))?;
         let mut cmd = CommandBuilder::new(&program);
         cmd.args(&request.args);
         if let Some(cwd) = request.cwd.clone().or_else(dirs::home_dir) {

@@ -21,7 +21,7 @@ A test fails if a code in the source is missing from this table.
 | `RCH-001` | validation | Send a JSON object, raw or base64-encoded.               |
 | `SOC-001` | external   | Check that the runtime directory is writable.            |
 | `PTY-001` | external   | The system may be out of pseudo-terminals.               |
-| `PTY-002` | external   | Check `shell` in config.toml, or $SHELL.                 |
+| `PTY-002` | external   | Check `shell` in config.toml, or your login shell.       |
 | `PTY-003` | external   | The terminal may have closed.                            |
 | `SES-001` | external   | The program has exited; restart the terminal.            |
 | `SES-002` | external   | The system may be out of threads or memory.              |

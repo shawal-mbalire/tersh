@@ -13,7 +13,7 @@
 
 # ---- shell -------------------------------------------------------------------
 
-# Program to run. Defaults to $SHELL.
+# Program to run. Defaults to your login shell.
 # shell = "/usr/bin/fish"
 # args = ["--login"]
 

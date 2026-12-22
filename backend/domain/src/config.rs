@@ -18,7 +18,7 @@ pub const TEMPLATE: &str = include_str!("config.template.toml");
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
-    /// Shell to run. `None` lets the PTY adapter pick the system default (`$SHELL`).
+    /// Shell to run. `None` runs the user's login shell.
     pub shell: Option<String>,
     pub args: Vec<String>,
     /// Extra environment variables for the shell.
