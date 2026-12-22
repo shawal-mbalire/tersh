@@ -20,5 +20,5 @@ pub use error::{AppError, Code};
 pub use event::{Info, TermEvent, WindowSize};
 pub use frame::Frame;
 pub use palette::{Palette, Rgb};
-pub use stats::Stats;
+pub use stats::{classify_state, format_profile_log, RuntimeRates, RuntimeState, Stats};
 pub use theme::{Theme, ThemeSource};

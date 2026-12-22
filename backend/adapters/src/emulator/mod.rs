@@ -11,7 +11,10 @@ use alacritty_terminal::grid::Scroll as GridScroll;
 use alacritty_terminal::term::test::TermSize;
 use alacritty_terminal::term::{self, Term, TermMode};
 use alacritty_terminal::vte::ansi::{CursorShape as Shape, CursorStyle, Processor, Rgb};
-use tersh_app::ports::{Emulator, EmulatorFactory, EmulatorOptions, Scroll, TermHost};
+use tersh_app::ports::{
+    DeviceQuery, DeviceReply, Emulator, EmulatorFactory, EmulatorOptions, Scroll, TermHost,
+    TerminalMode, VtStreamProtocol,
+};
 use tersh_domain::config::CursorShape;
 use tersh_domain::rich::{AnchorContext, Screen};
 use tersh_domain::{Frame, TermEvent};
@@ -136,6 +139,60 @@ impl Emulator for AlacrittyEmulator {
         self.term.set_options(term_config(options));
         self.dispatch_events();
     }
+
+    fn as_vt_stream(&mut self) -> Option<&mut dyn VtStreamProtocol> {
+        Some(self)
+    }
+}
+
+impl VtStreamProtocol for AlacrittyEmulator {
+    fn advance(&mut self, bytes: &[u8]) {
+        Emulator::advance(self, bytes);
+    }
+
+    fn is_mode_active(&self, mode: TerminalMode) -> bool {
+        let bits = self.mode();
+        match mode {
+            TerminalMode::AlternateScreen => self.alt_screen(),
+            TerminalMode::BracketedPaste => (bits & tersh_domain::input::mode::BRACKETED_PASTE) != 0,
+            TerminalMode::MouseNormal => (bits & tersh_domain::input::mode::MOUSE_REPORT_CLICK) != 0,
+            TerminalMode::MouseButtonTracking => (bits & tersh_domain::input::mode::MOUSE_DRAG) != 0,
+            TerminalMode::MouseAnyTracking => (bits & tersh_domain::input::mode::MOUSE_MOTION) != 0,
+            TerminalMode::MouseSgr => (bits & tersh_domain::input::mode::SGR_MOUSE) != 0,
+            TerminalMode::FocusReporting => (bits & tersh_domain::input::mode::FOCUS_IN_OUT) != 0,
+            TerminalMode::KittyKeyboardProtocol => {
+                (bits & tersh_domain::input::mode::KITTY_KEYBOARD_PROTOCOL) != 0
+            },
+            TerminalMode::SynchronizedUpdate => self.sync_deadline().is_some(),
+            TerminalMode::ApplicationCursorKeys => (bits & tersh_domain::input::mode::APP_CURSOR) != 0,
+            TerminalMode::ApplicationKeypad => (bits & tersh_domain::input::mode::APP_KEYPAD) != 0,
+        }
+    }
+
+    fn query(&self, query: DeviceQuery) -> Option<DeviceReply> {
+        match query {
+            DeviceQuery::CursorPosition => {
+                let ctx = self.anchor_context();
+                Some(DeviceReply::CursorPosition {
+                    row: ctx.cursor_row as u16,
+                    col: ctx.cursor_col as u16,
+                })
+            },
+            DeviceQuery::Color { index } => {
+                let c = self.term.colors()[index]
+                    .map(|c| tersh_domain::Rgb { r: c.r, g: c.g, b: c.b })
+                    .unwrap_or_else(|| self.host.color(index));
+                Some(DeviceReply::Color { index, color: c })
+            },
+            DeviceQuery::PrimaryAttributes => Some(DeviceReply::Attributes("\x1b[?62;c".into())),
+            DeviceQuery::SecondaryAttributes => Some(DeviceReply::Attributes("\x1b[>0;10;1c".into())),
+        }
+    }
+
+    fn grid_size(&self) -> (u16, u16) {
+        let size = self.host.window_size();
+        (size.cols, size.rows)
+    }
 }
 
 fn term_config(options: &EmulatorOptions) -> term::Config {
@@ -203,5 +260,29 @@ mod tests {
         assert!(replies[0].contains("rgb:aaaa/bbbb/cccc"), "got {:?}", replies[0]);
         assert_eq!(replies[1], "\x1b[1;1R");
         assert!(replies[2].contains("rgb:1010/2020/3030"), "got {:?}", replies[2]);
+    }
+
+    #[test]
+    fn vt_protocol_query_color_and_attributes() {
+        let host = Arc::new(RecordingHost::default());
+        let options = EmulatorOptions { cols: 80, rows: 24, scrollback: 100, cursor: Cursor::default() };
+        let mut emu = AlacrittyEmulators.create(&options, host.clone());
+        let vt = emu.as_vt_stream().unwrap();
+
+        assert_eq!(
+            vt.query(DeviceQuery::Color { index: 257 }),
+            Some(DeviceReply::Color {
+                index: 257,
+                color: tersh_domain::Rgb { r: 0x10, g: 0x20, b: 0x30 }
+            })
+        );
+        assert_eq!(
+            vt.query(DeviceQuery::PrimaryAttributes),
+            Some(DeviceReply::Attributes("\x1b[?62;c".into()))
+        );
+        assert_eq!(
+            vt.query(DeviceQuery::SecondaryAttributes),
+            Some(DeviceReply::Attributes("\x1b[>0;10;1c".into()))
+        );
     }
 }
