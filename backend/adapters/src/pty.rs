@@ -18,11 +18,10 @@ use tersh_domain::WindowSize;
 pub struct NativePty;
 
 /// The user's shell: their login shell from the account database, or `$SHELL`
-/// for an account that lists none. `%COMSPEC%` on Windows, which has no login
-/// shell. There is deliberately no built-in default.
+/// for an account that lists none. PowerShell on Windows, which has no login
+/// shell. Unix deliberately has no built-in default.
 pub fn user_shell(env: &[(String, String)]) -> Option<String> {
-    let key = if cfg!(windows) { "COMSPEC" } else { "SHELL" };
-    login_shell().or_else(|| env.iter().find(|(k, v)| k == key && !v.is_empty()).map(|(_, v)| v.clone()))
+    login_shell().or_else(|| env.iter().find(|(k, v)| k == "SHELL" && !v.is_empty()).map(|(_, v)| v.clone()))
 }
 
 /// The shell field of this user's account entry.
@@ -42,9 +41,10 @@ fn login_shell() -> Option<String> {
     (!shell.is_empty()).then(|| shell.to_string())
 }
 
+/// Windows PowerShell ships with every supported Windows, so it is always there.
 #[cfg(not(unix))]
 fn login_shell() -> Option<String> {
-    None
+    Some("powershell.exe".to_string())
 }
 
 impl PtySystem for NativePty {
@@ -435,5 +435,29 @@ mod unix {
         fn flush(&mut self) -> io::Result<()> {
             Ok(())
         }
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+
+    #[test]
+    fn starts_powershell_when_nothing_names_a_shell() {
+        assert_eq!(user_shell(&[]).as_deref(), Some("powershell.exe"));
+        let request = SpawnRequest {
+            shell: None,
+            args: Vec::new(),
+            cwd: None,
+            env: Vec::new(),
+            env_remove: Vec::new(),
+            cols: 80,
+            rows: 24,
+            cell_width: 8,
+            cell_height: 16,
+        };
+        let mut process = NativePty.spawn(&request).expect("PowerShell starts");
+        assert_eq!(process.program, "powershell.exe");
+        process.child.killer().kill();
     }
 }

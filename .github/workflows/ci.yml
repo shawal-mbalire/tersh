@@ -78,3 +78,5 @@ jobs:
       # custom-protocol, as in release builds: a dev build embeds no page.
       - run: cargo test -p tersh --features tauri/custom-protocol
         working-directory: backend
+      - run: cargo test -p tersh-adapters --lib windows_tests
+        working-directory: backend
