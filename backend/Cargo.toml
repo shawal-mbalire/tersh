@@ -5,7 +5,7 @@ default-members = ["domain", "application", "adapters", "show"]
 
 [workspace.package]
 edition = "2021"
-version = "0.6.7"
+version = "0.6.8"
 license = "MIT"
 
 # The crates depend on each other by name; their folders are named once, here,
