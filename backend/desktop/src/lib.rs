@@ -462,3 +462,17 @@ fn apply_blur(window: &tauri::WebviewWindow) {
 /// Hyprland's `decoration:blur`); the window itself is transparent.
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 fn apply_blur(_window: &tauri::WebviewWindow) {}
+
+// Not on macOS, where a second `generate_context!` in one binary won't link.
+#[cfg(all(test, not(target_os = "macos")))]
+mod tests {
+    #[test]
+    fn the_page_is_embedded() {
+        // A dev build serves the page from the dev server instead.
+        if tauri::is_dev() {
+            return;
+        }
+        let context: tauri::Context = tauri::generate_context!();
+        assert!(context.assets().get(&"index.html".into()).is_some());
+    }
+}

@@ -56,3 +56,25 @@ jobs:
       - run: just setup
       - run: just clippy-desktop
       - run: just desktop-test
+
+  windows:
+    # Windows paths differ enough to ship an app with no page in it.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend
+      # pnpm installs the dependencies and the pinned bun that runs the frontend.
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: frontend/package.json
+          standalone: true
+      - run: pnpm install --frozen-lockfile
+        working-directory: frontend
+      - run: pnpm run build
+        working-directory: frontend
+      # custom-protocol, as in release builds: a dev build embeds no page.
+      - run: cargo test -p tersh --features tauri/custom-protocol
+        working-directory: backend
