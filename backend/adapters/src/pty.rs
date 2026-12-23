@@ -458,6 +458,6 @@ mod windows_tests {
         };
         let mut process = NativePty.spawn(&request).expect("PowerShell starts");
         assert_eq!(process.program, "powershell.exe");
-        process.child.killer().kill().ok();
+        process.child.killer().kill();
     }
 }
