@@ -13,7 +13,7 @@
 
 # ---- shell -------------------------------------------------------------------
 
-# Program to run. Defaults to your login shell.
+# Program to run. Defaults to your login shell (PowerShell on Windows).
 # shell = "/usr/bin/fish"
 # args = ["--login"]
 

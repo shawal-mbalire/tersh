@@ -11,7 +11,7 @@ use tersh_adapters::EnvVars;
 pub struct Environment {
     /// Every variable, for working out what a launched program should inherit.
     pub vars: EnvVars,
-    /// The user's login shell (`%COMSPEC%` on Windows), when there is one.
+    /// The user's login shell (PowerShell on Windows), when there is one.
     pub shell: Option<String>,
     /// `%WINDIR%`, for the system font directory on Windows.
     pub windows_dir: Option<PathBuf>,
