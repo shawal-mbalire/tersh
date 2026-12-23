@@ -30,7 +30,7 @@ fn main() {
         Err(_) => json!({}),
     };
     if overlay.pointer("/build/frontendDist").is_none() {
-        overlay["build"]["frontendDist"] = Value::String(dist.to_string_lossy().into_owned());
+        overlay["build"]["frontendDist"] = Value::String(directory(&dist));
     }
     let overlay = overlay.to_string();
     // For tauri-build below, and for `generate_context!` when the crate compiles.
@@ -38,6 +38,18 @@ fn main() {
     println!("cargo:rustc-env=TAURI_CONFIG={overlay}");
 
     tauri_build::build()
+}
+
+/// `path` as a `frontendDist` directory. Tauri tries the value as a URL first,
+/// and `C:\...` parses as one (scheme `c`), which embeds no page and leaves the
+/// window on a missing file. The verbatim form `\\?\C:\...` is only a path.
+fn directory(path: &Path) -> String {
+    let path = path.to_string_lossy();
+    if path.chars().nth(1) == Some(':') {
+        format!(r"\\?\{path}")
+    } else {
+        path.into_owned()
+    }
 }
 
 /// Copy `THIRD-PARTY.txt` into this crate for `bundle > resources`. Written
