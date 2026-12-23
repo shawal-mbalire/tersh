@@ -108,7 +108,17 @@ pub struct Window {
 
 impl Default for Window {
     fn default() -> Self {
-        Self { padding: 10.0, opacity: 0.92, blur: true, decorations: false, width: 960.0, height: 600.0 }
+        // Windows' acrylic backdrop reads as solid, so it starts off there and
+        // the window is more see-through instead.
+        let windows = cfg!(windows);
+        Self {
+            padding: 10.0,
+            opacity: if windows { 0.7 } else { 0.92 },
+            blur: !windows,
+            decorations: false,
+            width: 960.0,
+            height: 600.0,
+        }
     }
 }
 
